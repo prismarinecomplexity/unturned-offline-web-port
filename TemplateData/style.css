@@ -1,0 +1,6 @@
+html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #ddd; font: 14px sans-serif; }
+#unity-canvas { position: fixed; inset: 0; width: 100%; height: 100%; background: #000; }
+#splash { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: #000; }
+#splash .by { font-size: 22px; letter-spacing: 2px; }
+#bar { width: 40vw; height: 6px; background: #222; } #bar div { height: 100%; width: 0; background: #ccc; }
+#maps { display: flex; flex-direction: column; gap: 6px; } #maps button { margin-top: 8px; padding: 6px; font: inherit; cursor: pointer; }

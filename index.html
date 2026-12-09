@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en-us">
+  <head>
+    <meta charset="utf-8">
+    <title>Unturned</title>
+    <link rel="stylesheet" href="TemplateData/style.css">
+  </head>
+  <body>
+    <canvas id="unity-canvas" tabindex="-1"></canvas>
+    <div id="splash"><div class="by">ported by prismarine</div><div id="status">Loading</div><div id="bar"><div></div></div><div id="maps"></div></div>
+    <script src="Build/Unturned.loader.js"></script>
+    <script>
+      var statusEl = document.getElementById('status'), bar = document.querySelector('#bar div');
+      function show(text, f) { statusEl.textContent = text; bar.style.width = (f * 100) + '%'; }
+
+      // Everything big comes in <= 50 MB parts (port.py), so any static host with a per-file limit works.
+      var total = 0, done = 0;
+      async function fetchParts(dir, parts, into) {
+        var at = 0;
+        for (var p of parts) {
+          var reader = (await fetch(dir + p.name)).body.getReader();
+          for (;;) {
+            var c = await reader.read();
+            if (c.done) break;
+            into.set(c.value, at); at += c.value.length; done += c.value.length;
+            show('Downloading ' + Math.round(done / 1048576) + ' / ' + Math.round(total / 1048576) + ' MB', done / total * 0.8);
+          }
+        }
+      }
+      async function gunzipUrl(gz, type) {
+        var body = new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'));
+        return URL.createObjectURL(new Blob([await new Response(body).arrayBuffer()], { type: type }));
+      }
+      // Optional map packs: the player ticks the maps to download (remembered); changing them needs a page reload.
+      function pickMaps(packs, sum) {
+        var extra = packs.filter(function (p) { return p.name; }), box = document.getElementById('maps');
+        if (!extra.length) return Promise.resolve(packs);
+        var saved = JSON.parse(localStorage.getItem('maps') || '[]');
+        statusEl.textContent = 'Pick extra maps (PEI is always included)';
+        box.innerHTML = extra.map(function (p, i) {
+          return '<label><input type="checkbox" value="' + i + '"' + (saved.indexOf(p.name) >= 0 ? ' checked' : '') + '> ' +
+            p.name.replace(/_/g, ' ') + ' (' + Math.round(sum(p.parts) / 1048576) + ' MB)</label>';
+        }).join('') + '<button id="play">Play</button>';
+        return new Promise(function (done) {
+          document.getElementById('play').onclick = function () {
+            var picked = Array.from(box.querySelectorAll('input:checked')).map(function (c) { return extra[+c.value]; });
+            localStorage.setItem('maps', JSON.stringify(picked.map(function (p) { return p.name; })));
+            box.remove();
+            done(packs.filter(function (p) { return !p.name; }).concat(picked));
+          };
+        });
+      }
+      async function load() {
+        var json = async function (u) { return (await fetch(u, { cache: 'no-cache' })).json(); };
+        var content = await json('Content/index.json'), build = await json('Build/parts.json');
+        var sum = function (ps) { return ps.reduce(function (s, p) { return s + p.size; }, 0); };
+        var packs = await pickMaps(content.packs, sum);
+        total = packs.reduce(function (s, p) { return s + sum(p.parts); }, 0) + Object.values(build.files).reduce(function (s, ps) { return s + sum(ps); }, 0);
+        var urls = {};
+        for (var name in build.files) {
+          var gz = new Uint8Array(sum(build.files[name]));
+          await fetchParts('Build/', build.files[name], gz);
+          urls[name] = await gunzipUrl(gz, name.endsWith('.wasm') ? 'application/wasm' : name.endsWith('.js') ? 'application/javascript' : '');
+        }
+        // Game content (maps, bundles): per pack one byte stream cut into parts; WebPort.jspre puts the files in the in-browser FS.
+        var loaded = [];
+        for (var pack of packs) {
+          var data = new Uint8Array(sum(pack.parts));
+          await fetchParts('Content/', pack.parts, data);
+          loaded.push({ files: pack.files, data: data });
+        }
+        return createUnityInstance(document.querySelector('#unity-canvas'), {
+          dataUrl: urls['Unturned.data'],
+          frameworkUrl: urls['Unturned.framework.js'],
+          codeUrl: urls['Unturned.wasm'],
+          streamingAssetsUrl: 'StreamingAssets',
+          companyName: "Smartly Dressed Games",
+          productName: "Unturned",
+          productVersion: "1.0",
+          webPortContent: loaded,
+        }, function (p) { show('Starting', 0.8 + p / 5); });
+      }
+
+      load().then(function () {
+        document.getElementById('splash').remove();
+      }).catch(function (e) { statusEl.textContent = 'Failed: ' + e; console.error(e); });
+    </script>
+  </body>
+</html>
